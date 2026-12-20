@@ -39,6 +39,8 @@ declare const ctx: {
     mountChat?(el: HTMLElement, o?: { agent?: string; folder?: string; title?: string }): HostChatMount
   }
   ui?: {
+    icon?(name: string): SVGSVGElement | null
+    contextMenu?(at: { anchor: HTMLElement; align: 'end' }, items: ({ label: string; icon?: string; shortcut?: string; danger?: boolean; run(): void } | { separator: true })[], opts: { onClose(): void }): () => void
     mountMarkdownEditor?(el: HTMLElement, opts: { value: string; label?: string; readOnly?: boolean; modes?: boolean; onChange?(markdown: string): void }): HostMarkdownEditor
   }
 }

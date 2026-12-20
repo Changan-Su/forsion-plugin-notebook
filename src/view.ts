@@ -167,6 +167,7 @@ export class NotebookView {
   }
 
   private adopt(text: string): void {
+    this.closeMenu?.()
     try {
       this.nb = parse(text).nb
       this.fail = null
@@ -688,32 +689,66 @@ export class NotebookView {
     const id = u.cell.id!
     const code = u.cell.cell_type === 'code'
     const i = this.nb!.cells.indexOf(u.cell)
-    const item = (k: string, ic: string, label: string, hint = '', cls = ''): string => `<button data-k="${k}" class="${cls}">${icon(ic)}${esc(label)}${hint ? `<span class="ctx-shortcut">${hint}</span>` : ''}</button>`
+    const run = (k: string): void => {
+      if (this.dead || this.read || this.cells.get(id) !== u || !this.nb?.cells.includes(u.cell)) return
+      if ((k === 'next' || k === 'upto') && !this.canRun) return
+      if (k === 'next') { void this.runCells([id]); this.focusNext(id) }
+      else if (k === 'upto') void this.runAll(id)
+      else if (k === 'clear') this.clearOutputs(id)
+      else if (k === 'up') this.move(id, -1)
+      else if (k === 'down') this.move(id, 1)
+      else if (k === 'conv') this.convert(id)
+      else if (k === 'del') this.remove(id)
+      else if (k === 'embed') {
+        // 链接里的格子 id 得在盘上:老文件的 id 是打开时才补的,先存一次。
+        this.dirty = true; void this.save()
+        void navigator.clipboard.writeText(`![[${this.path}#${id}]]`).then(() => ctx.notify?.(t('cell.copied'), { level: 'success' }))
+      }
+    }
+    const item = (k: string, ic: string, label: string, shortcut = '', danger = false) =>
+      ({ k, ic, label, shortcut, danger, run: () => run(k),
+        icon: ic === 'open' ? 'link' : ['trash', 'text', 'code'].includes(ic) ? ic : undefined })
+    const sep = { separator: true } as const
+    const rows = [
+      ...(code && this.canRun ? [item('next', 'play', t('cell.runNext'), '⇧ ↵'), item('upto', 'ff', t('cell.runToHere'))] : []),
+      ...(code ? [item('clear', 'erase', t('cell.clear')), sep] : []),
+      ...(i > 0 ? [item('up', 'up', t('cell.up'))] : []),
+      ...(i < this.nb!.cells.length - 1 ? [item('down', 'dn', t('cell.down'))] : []),
+      ...(u.cell.cell_type === 'raw' ? [] : [item('conv', code ? 'text' : 'code', t(code ? 'cell.toText' : 'cell.toCode'))]),
+      ...(code ? [item('embed', 'open', t('cell.copyEmbed'))] : []),
+      sep, item('del', 'trash', t('cell.delete'), '', true),
+    ]
+    if (ctx.ui?.icon && ctx.ui.contextMenu) {
+      this.closeMenu?.()
+      const bar = btn.closest('.nb-cbar')
+      btn.classList.add('on')
+      bar?.classList.add('open')
+      let dismiss: (() => void) | undefined
+      const finish = (): void => {
+        if (this.closeMenu !== close) return
+        btn.classList.remove('on')
+        bar?.classList.remove('open')
+        this.closeMenu = null
+      }
+      // A handle closed before the host finishes loading may never receive onClose.
+      const close = (): void => { finish(); dismiss?.() }
+      this.closeMenu = close
+      try {
+        dismiss = ctx.ui.contextMenu({ anchor: btn, align: 'end' }, rows, { onClose: finish })
+      } catch (error) {
+        finish()
+        throw error
+      }
+      return
+    }
     this.menu(btn, (m, close) => {
-      m.innerHTML = [
-        code && this.canRun ? item('next', 'play', t('cell.runNext'), '⇧ ↵') + item('upto', 'ff', t('cell.runToHere')) : '',
-        code ? item('clear', 'erase', t('cell.clear')) + '<div class="ctx-separator"></div>' : '',
-        i > 0 ? item('up', 'up', t('cell.up')) : '', i < this.nb!.cells.length - 1 ? item('down', 'dn', t('cell.down')) : '',
-        u.cell.cell_type === 'raw' ? '' : item('conv', code ? 'text' : 'code', t(code ? 'cell.toText' : 'cell.toCode')),
-        code ? item('embed', 'open', t('cell.copyEmbed')) : '',
-        '<div class="ctx-separator"></div>', item('del', 'trash', t('cell.delete'), '', 'danger'),
-      ].join('')
+      m.innerHTML = rows.map(r => 'separator' in r ? '<div class="ctx-separator"></div>'
+        : `<button data-k="${r.k}" class="${r.danger ? 'danger' : ''}">${icon(r.ic)}${esc(r.label)}${r.shortcut ? `<span class="ctx-shortcut">${r.shortcut}</span>` : ''}</button>`).join('')
       m.addEventListener('click', (e) => {
         const k = (e.target as Element).closest<HTMLElement>('[data-k]')?.dataset.k
         if (!k) return
         close()
-        if (k === 'next') { void this.runCells([id]); this.focusNext(id) }
-        else if (k === 'upto') void this.runAll(id)
-        else if (k === 'clear') this.clearOutputs(id)
-        else if (k === 'up') this.move(id, -1)
-        else if (k === 'down') this.move(id, 1)
-        else if (k === 'conv') this.convert(id)
-        else if (k === 'del') this.remove(id)
-        else if (k === 'embed') {
-          // 链接里的格子 id 得在盘上:老文件的 id 是打开时才补的,先存一次。
-          this.dirty = true; void this.save()
-          void navigator.clipboard.writeText(`![[${this.path}#${id}]]`).then(() => ctx.notify?.(t('cell.copied'), { level: 'success' }))
-        }
+        run(k)
       })
     })
   }
